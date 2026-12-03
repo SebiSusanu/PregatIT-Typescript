@@ -18,7 +18,9 @@ export default defineConfig([
     languageOptions: {
       globals: globals.browser,
       parserOptions: {
-        projectService: true,
+        projectService: {
+          allowDefaultProject: ['web/eslint.config.tsx'],
+        },
         tsconfigRootDir: import.meta.dirname,
       },
     },
