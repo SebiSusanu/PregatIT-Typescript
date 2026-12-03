@@ -9,7 +9,6 @@ export default function App() {
   const [rolls, setRolls] = useState<number[]>([]);
 
   const standing = useMemo(() => pinsLeft(rolls), [rolls]);
-  const gameOver = useMemo(() => standing === null, [standing]);
 
   function handleRoll(pins: number) {
     if (standing === null || pins > standing) {
