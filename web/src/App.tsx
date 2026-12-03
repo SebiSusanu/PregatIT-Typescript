@@ -34,7 +34,7 @@ export default function App() {
       <div className="controls">
         <div className="pin-buttons">
           {PIN_BUTTONS.map((pins) => {
-            const disabled = gameOver || pins > standing;
+            const disabled = standing === null || pins > standing;
             return (
               <button
                 key={pins}
