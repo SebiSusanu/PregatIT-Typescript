@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { pinsLeft } from '../../src/scoresheet/scoresheet';
 import { Scoresheet } from './Scoresheet';
 import './App.css';
@@ -8,8 +8,8 @@ const PIN_BUTTONS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 export default function App() {
   const [rolls, setRolls] = useState<number[]>([]);
 
-  const standing = pinsLeft(rolls);
-  const gameOver = standing === null;
+  const standing = useMemo(() => pinsLeft(rolls), [rolls]);
+  const gameOver = useMemo(() => standing === null, [standing]);
 
   function handleRoll(pins: number) {
     if (standing === null || pins > standing) {
