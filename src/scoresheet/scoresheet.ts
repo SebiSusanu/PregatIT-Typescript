@@ -21,7 +21,7 @@ export function sheet(rolls: number[]): FrameSheet[] {
     const r3 = rolls[i + 2];
 
     if (frame === 9) {
-      const marks = [r1 === 10 ? 'X' : String(r1)];
+      const marks = [r1 === 10 ? 'X' : r1.toString()];
       if (r2 !== undefined) {
         marks.push(r1 !== 10 && r1 + r2 === 10 ? '/' : r2 === 10 ? 'X' : String(r2));
       }

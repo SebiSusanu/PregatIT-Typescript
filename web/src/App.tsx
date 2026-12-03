@@ -10,12 +10,11 @@ export default function App() {
 
   const standing = useMemo(() => pinsLeft(rolls), [rolls]);
 
-  function handleRoll(pins: number) {
-    if (standing === null || pins > standing) {
-      return;
-    }
-    setRolls([...rolls, pins]);
+ function handleRoll(pins: number) {
+  if (standing !== null && pins <= standing) {
+    setRolls((prev) => [...prev, pins]);
   }
+}
 
   function handleUndo() {
     setRolls((prev) => prev.slice(0, -1));
