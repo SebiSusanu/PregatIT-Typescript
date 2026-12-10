@@ -1,134 +1,134 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { pinsLeft, sheet } from '../../src/scoresheet/scoresheet';
 import './App.css';
 
-type Player = 'X' | 'O';
-type SquareValue = Player | null;
+const ALL_PINS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const FRAMES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-type SquareProps = {
-  value: SquareValue;
-  onSquareClick: () => void;
-};
-
-type BoardProps = {
-  xIsNext: boolean;
-  squares: SquareValue[];
-  onPlay: (nextSquares: SquareValue[]) => void;
-};
-
-function Square({ value, onSquareClick }: SquareProps) {
-  return (
-    <button type="button" className="square" onClick={onSquareClick}>
-      {value}
-    </button>
-  );
+function getCurrentScore(rolls: number[]): number {
+  let last = 0;
+  for (const frame of sheet(rolls)) {
+    if (frame.total !== null) {
+      last = frame.total;
+    }
+  }
+  return last;
 }
 
-function Board({ xIsNext, squares, onPlay }: BoardProps) {
-  function handleClick(i: number) {
-    if (calculateWinner(squares) || squares[i]) {
-      return;
-    }
-    const nextSquares = squares.slice();
-    if (xIsNext) {
-      nextSquares[i] = 'X';
-    } else {
-      nextSquares[i] = 'O';
-    }
-    onPlay(nextSquares);
+export default function App() {
+  const [name, setName] = useState('Player 1');
+  const [rolls, setRolls] = useState<number[]>([]);
+
+  const frames = useMemo(() => sheet(rolls), [rolls]);
+  const standing = useMemo(() => pinsLeft(rolls), [rolls]);
+  const isFinished = standing === null;
+  const totalScore = useMemo(() => getCurrentScore(rolls), [rolls]);
+  const displayName = name.trim() || 'Player 1';
+
+  useEffect(() => {
+    document.title = isFinished
+      ? `Bowling — ${displayName}: ${totalScore} pts`
+      : 'Bowling Scoresheet';
+  }, [displayName, isFinished, totalScore]);
+
+  function handleRoll(pins: number) {
+    if (standing === null || pins < 0 || pins > standing) return;
+    setRolls((prev) => [...prev, pins]);
   }
 
-  const winner = calculateWinner(squares);
-  let status: string;
-  if (winner) {
-    status = 'Winner: ' + winner;
-  } else {
-    status = 'Next player: ' + (xIsNext ? 'X' : 'O');
+  function handleRandomRoll() {
+    if (standing === null) return;
+    const knockedPins = Math.floor(Math.random() * (standing + 1));
+    handleRoll(knockedPins);
+  }
+
+  function handleUndo() {
+    setRolls((prev) => prev.slice(0, -1));
+  }
+
+  function handleNewGame() {
+    setRolls([]);
   }
 
   return (
-    <>
-      <div className="status">{status}</div>
-      <div className="board-row">
-        <Square value={squares[0]} onSquareClick={() => handleClick(0)} />
-        <Square value={squares[1]} onSquareClick={() => handleClick(1)} />
-        <Square value={squares[2]} onSquareClick={() => handleClick(2)} />
-      </div>
-      <div className="board-row">
-        <Square value={squares[3]} onSquareClick={() => handleClick(3)} />
-        <Square value={squares[4]} onSquareClick={() => handleClick(4)} />
-        <Square value={squares[5]} onSquareClick={() => handleClick(5)} />
-      </div>
-      <div className="board-row">
-        <Square value={squares[6]} onSquareClick={() => handleClick(6)} />
-        <Square value={squares[7]} onSquareClick={() => handleClick(7)} />
-        <Square value={squares[8]} onSquareClick={() => handleClick(8)} />
-      </div>
-    </>
+    <main className="alley">
+      <h1>BOWLING SCORESHEET</h1>
+
+      <section className="player-section">
+        <div className="player-toolbar">
+          <label>
+            Name:{' '}
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <span>
+            Pins standing: {standing === null ? 'Finished (10 frames)' : standing}
+          </span>
+          <span>Score: {totalScore}</span>
+        </div>
+
+        <table className="scoresheet">
+          <thead>
+            <tr>
+              <th>Player</th>
+              {FRAMES.map((frameNum) => (
+                <th key={frameNum}>{frameNum}</th>
+              ))}
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>{displayName}</td>
+              {FRAMES.map((frameNum, idx) => {
+                const frame = frames[idx];
+                return (
+                  <td key={frameNum}>
+                    <div className="marks">{frame ? frame.marks.join(' ') : ''}</div>
+                    <div className="frame-total">
+                      {frame && frame.total !== null ? frame.total : ''}
+                    </div>
+                  </td>
+                );
+              })}
+              <td>
+                <strong>{totalScore}</strong>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div className="pin-buttons">
+          {ALL_PINS.map((pins) => {
+            const disabled = standing === null || pins > standing;
+            return (
+              <button
+                key={pins}
+                type="button"
+                disabled={disabled}
+                onClick={() => handleRoll(pins)}
+              >
+                {pins}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="actions">
+          <button type="button" disabled={isFinished} onClick={handleRandomRoll}>
+            Roll ball (random)
+          </button>
+          <button type="button" disabled={rolls.length === 0} onClick={handleUndo}>
+            Undo
+          </button>
+          <button type="button" onClick={handleNewGame}>
+            New game
+          </button>
+        </div>
+      </section>
+    </main>
   );
-}
-
-export default function Game() {
-  const [history, setHistory] = useState<SquareValue[][]>([
-    Array<SquareValue>(9).fill(null),
-  ]);
-  const [currentMove, setCurrentMove] = useState<number>(0);
-  const xIsNext: boolean = currentMove % 2 === 0;
-  const currentSquares: SquareValue[] = history[currentMove];
-
-  function handlePlay(nextSquares: SquareValue[]) {
-    const nextHistory = [...history.slice(0, currentMove + 1), nextSquares];
-    setHistory(nextHistory);
-    setCurrentMove(nextHistory.length - 1);
-  }
-
-  function jumpTo(nextMove: number) {
-    setCurrentMove(nextMove);
-  }
-
-  const moves = history.map((_squares: SquareValue[], move: number) => {
-    let description: string;
-    if (move > 0) {
-      description = 'Go to move #' + move;
-    } else {
-      description = 'Go to game start';
-    }
-    return (
-      <li key={move}>
-        <button type="button" onClick={() => jumpTo(move)}>
-          {description}
-        </button>
-      </li>
-    );
-  });
-
-  return (
-    <div className="game">
-      <div className="game-board">
-        <Board xIsNext={xIsNext} squares={currentSquares} onPlay={handlePlay} />
-      </div>
-      <div className="game-info">
-        <ol>{moves}</ol>
-      </div>
-    </div>
-  );
-}
-
-function calculateWinner(squares: SquareValue[]): Player | null {
-  const lines: [number, number, number][] = [
-    [0, 1, 2],
-    [3, 4, 5],
-    [6, 7, 8],
-    [0, 3, 6],
-    [1, 4, 7],
-    [2, 5, 8],
-    [0, 4, 8],
-    [2, 4, 6],
-  ];
-  for (let i = 0; i < lines.length; i++) {
-    const [a, b, c] = lines[i];
-    if (squares[a] && squares[a] === squares[b] && squares[a] === squares[c]) {
-      return squares[a];
-    }
-  }
-  return null;
 }
