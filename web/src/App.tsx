@@ -11,10 +11,15 @@ interface PlayerState {
 
 interface GameState {
   players: PlayerState[];
+  currentPlayerIndex: number;
+  isSimulating: boolean;
 }
 
 type GameAction =
   | { type: 'ROLL'; playerId: number; pins: number }
+  | { type: 'START_SIMULATION' }
+  | { type: 'STOP_SIMULATION' }
+  | { type: 'RANDOM_STEP' }
   | { type: 'UNDO'; playerId: number }
   | { type: 'RENAME'; playerId: number; name: string }
   | { type: 'ADD_PLAYER'; name?: string }
@@ -22,6 +27,7 @@ type GameAction =
   | { type: 'NEW_GAME'; names?: string[] };
 
 const ALL_PINS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const SIMULATION_DELAY_MS = 400;
 
 function getCurrentScore(rolls: number[]): number {
   let last = 0;
@@ -33,6 +39,46 @@ function getCurrentScore(rolls: number[]): number {
   return last;
 }
 
+function getCompletedFramesCount(rolls: number[]): number {
+  const frames = sheet(rolls);
+  let completed = 0;
+
+  for (let i = 0; i < 9; i++) {
+    const frame = frames[i];
+    if (frame && (frame.marks[0] === 'X' || frame.marks.length >= 2)) {
+      completed++;
+    }
+  }
+
+  if (pinsLeft(rolls) === null) {
+    completed = 10;
+  }
+
+  return completed;
+}
+
+function getNextActivePlayerIndex(
+  players: PlayerState[],
+  fromIndex: number,
+  includeCurrent = false,
+): number {
+  if (players.length === 0) return 0;
+
+  const startOffset = includeCurrent ? 0 : 1;
+  for (
+    let offset = startOffset;
+    offset < players.length + startOffset;
+    offset++
+  ) {
+    const idx = (fromIndex + offset) % players.length;
+    if (pinsLeft(players[idx].rolls) !== null) {
+      return idx;
+    }
+  }
+
+  return Math.min(fromIndex, players.length - 1);
+}
+
 function createPlayers(names: string[]): PlayerState[] {
   return names.map((name, index) => ({
     id: index + 1,
@@ -41,35 +87,141 @@ function createPlayers(names: string[]): PlayerState[] {
   }));
 }
 
+function applySingleRoll(
+  state: GameState,
+  playerId: number,
+  pins: number,
+): GameState {
+  const activeIndex = getNextActivePlayerIndex(
+    state.players,
+    state.currentPlayerIndex,
+    true,
+  );
+  const activePlayer = state.players[activeIndex];
+  if (!activePlayer || activePlayer.id !== playerId) {
+    return state;
+  }
+
+  const standing = pinsLeft(activePlayer.rolls);
+  if (standing === null || pins < 0 || pins > standing) {
+    return state;
+  }
+
+  const completedBefore = getCompletedFramesCount(activePlayer.rolls);
+  const newRolls = [...activePlayer.rolls, pins];
+  const completedAfter = getCompletedFramesCount(newRolls);
+  const playerFinished = pinsLeft(newRolls) === null;
+
+  const updatedPlayers = state.players.map((player) =>
+    player.id === playerId ? { ...player, rolls: newRolls } : player,
+  );
+
+  const frameJustFinished = completedAfter > completedBefore || playerFinished;
+  const nextIndex = frameJustFinished
+    ? getNextActivePlayerIndex(updatedPlayers, activeIndex, false)
+    : activeIndex;
+
+  return {
+    ...state,
+    players: updatedPlayers,
+    currentPlayerIndex: nextIndex,
+  };
+}
+
 function gameReducer(state: GameState, action: GameAction): GameState {
   switch (action.type) {
-    case 'ROLL': {
+    case 'ROLL':
+      return applySingleRoll(state, action.playerId, action.pins);
+
+    case 'START_SIMULATION': {
+      const allDone =
+        state.players.length > 0 &&
+        state.players.every((p) => pinsLeft(p.rolls) === null);
+
+      if (allDone) {
+        const names = state.players.map(
+          (p, idx) => p.name.trim() || `Player ${idx + 1}`,
+        );
+        return {
+          players: createPlayers(names),
+          currentPlayerIndex: 0,
+          isSimulating: true,
+        };
+      }
+
       return {
-        players: state.players.map((player) => {
-          if (player.id !== action.playerId) return player;
-          const standing = pinsLeft(player.rolls);
-          if (standing === null || action.pins < 0 || action.pins > standing) {
-            return player;
-          }
-          return { ...player, rolls: [...player.rolls, action.pins] };
-        }),
+        ...state,
+        currentPlayerIndex: getNextActivePlayerIndex(
+          state.players,
+          state.currentPlayerIndex,
+          true,
+        ),
+        isSimulating: true,
+      };
+    }
+
+    case 'STOP_SIMULATION':
+      return {
+        ...state,
+        isSimulating: false,
+      };
+
+    case 'RANDOM_STEP': {
+      const activeIndex = getNextActivePlayerIndex(
+        state.players,
+        state.currentPlayerIndex,
+        true,
+      );
+      const activePlayer = state.players[activeIndex];
+      if (!activePlayer) {
+        return { ...state, isSimulating: false };
+      }
+
+      const standing = pinsLeft(activePlayer.rolls);
+      if (standing === null) {
+        return { ...state, isSimulating: false };
+      }
+
+      const knockedPins = Math.floor(Math.random() * (standing + 1));
+      const rolledState = applySingleRoll(
+        { ...state, currentPlayerIndex: activeIndex },
+        activePlayer.id,
+        knockedPins,
+      );
+
+      const nowAllFinished =
+        rolledState.players.length > 0 &&
+        rolledState.players.every((p) => pinsLeft(p.rolls) === null);
+
+      return {
+        ...rolledState,
+        isSimulating: !nowAllFinished,
       };
     }
 
     case 'UNDO': {
+      const updatedPlayers = state.players.map((player) =>
+        player.id === action.playerId
+          ? { ...player, rolls: player.rolls.slice(0, -1) }
+          : player,
+      );
+      const undoIndex = updatedPlayers.findIndex(
+        (p) => p.id === action.playerId,
+      );
       return {
-        players: state.players.map((player) =>
-          player.id === action.playerId
-            ? { ...player, rolls: player.rolls.slice(0, -1) }
-            : player,
-        ),
+        players: updatedPlayers,
+        currentPlayerIndex: undoIndex >= 0 ? undoIndex : 0,
+        isSimulating: false,
       };
     }
 
     case 'RENAME': {
       return {
+        ...state,
         players: state.players.map((player) =>
-          player.id === action.playerId ? { ...player, name: action.name } : player,
+          player.id === action.playerId
+            ? { ...player, name: action.name }
+            : player,
         ),
       };
     }
@@ -78,15 +230,31 @@ function gameReducer(state: GameState, action: GameAction): GameState {
       const nextId =
         state.players.reduce((max, p) => Math.max(max, p.id), 0) + 1;
       const name = action.name?.trim() || `Player ${nextId}`;
+      const updatedPlayers = [...state.players, { id: nextId, name, rolls: [] }];
       return {
-        players: [...state.players, { id: nextId, name, rolls: [] }],
+        players: updatedPlayers,
+        currentPlayerIndex: getNextActivePlayerIndex(
+          updatedPlayers,
+          state.currentPlayerIndex,
+          true,
+        ),
+        isSimulating: false,
       };
     }
 
     case 'REMOVE_PLAYER': {
       if (state.players.length <= 1) return state;
+      const filtered = state.players.filter(
+        (player) => player.id !== action.playerId,
+      );
       return {
-        players: state.players.filter((player) => player.id !== action.playerId),
+        players: filtered,
+        currentPlayerIndex: getNextActivePlayerIndex(
+          filtered,
+          Math.min(state.currentPlayerIndex, filtered.length - 1),
+          true,
+        ),
+        isSimulating: false,
       };
     }
 
@@ -96,6 +264,8 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         state.players.map((p, idx) => p.name.trim() || `Player ${idx + 1}`);
       return {
         players: createPlayers(names),
+        currentPlayerIndex: 0,
+        isSimulating: false,
       };
     }
 
@@ -107,7 +277,25 @@ function gameReducer(state: GameState, action: GameAction): GameState {
 export default function App() {
   const [state, dispatch] = useReducer(gameReducer, undefined, () => ({
     players: createPlayers(['Player 1', 'Player 2']),
+    currentPlayerIndex: 0,
+    isSimulating: false,
   }));
+
+  useEffect(() => {
+    if (!state.isSimulating) return;
+
+    const timer = window.setTimeout(() => {
+      dispatch({ type: 'RANDOM_STEP' });
+    }, SIMULATION_DELAY_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [state.isSimulating, state]);
+
+  const activeIndex = useMemo(
+    () =>
+      getNextActivePlayerIndex(state.players, state.currentPlayerIndex, true),
+    [state.players, state.currentPlayerIndex],
+  );
 
   const playerSummaries = useMemo(() => {
     return state.players.map((player, index) => {
@@ -115,15 +303,17 @@ export default function App() {
       const isFinished = standing === null;
       const totalScore = getCurrentScore(player.rolls);
       const displayName = player.name.trim() || `Player ${index + 1}`;
+      const isTurn = !state.isSimulating && !isFinished && index === activeIndex;
       return {
         ...player,
         displayName,
         standing,
         isFinished,
+        isTurn,
         totalScore,
       };
     });
-  }, [state.players]);
+  }, [state.players, state.isSimulating, activeIndex]);
 
   const gameOutcome = useMemo(() => {
     const allFinished =
@@ -154,7 +344,9 @@ export default function App() {
 
     const topScore = gameOutcome.winners[0]?.totalScore ?? 0;
     if (gameOutcome.isTie) {
-      const winnerNames = gameOutcome.winners.map((w) => w.displayName).join(', ');
+      const winnerNames = gameOutcome.winners
+        .map((w) => w.displayName)
+        .join(', ');
       return `Draw! Co-winners: ${winnerNames} (${topScore} pts)`;
     }
 
@@ -163,7 +355,9 @@ export default function App() {
   }, [gameOutcome]);
 
   useEffect(() => {
-    document.title = resultBanner ? `Bowling — ${resultBanner}` : 'Bowling Scoresheet';
+    document.title = resultBanner
+      ? `Bowling — ${resultBanner}`
+      : 'Bowling Scoresheet';
   }, [resultBanner]);
 
   function handleRandomRoll(playerId: number, standing: number | null) {
@@ -188,6 +382,21 @@ export default function App() {
           <button type="button" onClick={() => dispatch({ type: 'ADD_PLAYER' })}>
             Add player
           </button>
+          {state.isSimulating ? (
+            <button
+              type="button"
+              onClick={() => dispatch({ type: 'STOP_SIMULATION' })}
+            >
+              Stop simulation
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => dispatch({ type: 'START_SIMULATION' })}
+            >
+              Simulate random game
+            </button>
+          )}
           <button type="button" onClick={handleNewGame}>
             New game
           </button>
@@ -214,7 +423,9 @@ export default function App() {
               </label>
               <span>
                 Pins standing:{' '}
-                {player.standing === null ? 'Finished (10 frames)' : player.standing}
+                {player.standing === null
+                  ? 'Finished (10 frames)'
+                  : player.standing}
               </span>
               <span>Score: {player.totalScore}</span>
             </div>
@@ -227,7 +438,10 @@ export default function App() {
 
             <div className="pin-buttons">
               {ALL_PINS.map((pins) => {
-                const disabled = player.standing === null || pins > player.standing;
+                const disabled =
+                  !player.isTurn ||
+                  player.standing === null ||
+                  pins > player.standing;
                 return (
                   <button
                     key={pins}
@@ -246,14 +460,14 @@ export default function App() {
             <div className="actions">
               <button
                 type="button"
-                disabled={player.isFinished}
+                disabled={!player.isTurn}
                 onClick={() => handleRandomRoll(player.id, player.standing)}
               >
                 Roll ball (random)
               </button>
               <button
                 type="button"
-                disabled={player.rolls.length === 0}
+                disabled={state.isSimulating || player.rolls.length === 0}
                 onClick={() => dispatch({ type: 'UNDO', playerId: player.id })}
               >
                 Undo
@@ -261,7 +475,9 @@ export default function App() {
               <button
                 type="button"
                 disabled={playerSummaries.length <= 1}
-                onClick={() => dispatch({ type: 'REMOVE_PLAYER', playerId: player.id })}
+                onClick={() =>
+                  dispatch({ type: 'REMOVE_PLAYER', playerId: player.id })
+                }
               >
                 Remove player
               </button>
