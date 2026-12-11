@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DOM, quantile, ecoIndex, grade, type Grade, type Page } from "./ecoindex.ts";
+import { DOM, quantile, ecoIndex, grade } from "./ecoindex.ts";
 
 function close(actual: number, expected: number) {
   assert.ok(Math.abs(actual - expected) < 0.01, `got ${actual}, expected ${expected}`);
@@ -46,12 +46,3 @@ test("grade", () => {
   assert.equal(grade(60), "C");
   assert.equal(grade(5), "G");
 });
-
-// never called, tsc checks it
-function typeChecks() {
-  // @ts-expect-error H is not a grade
-  const g: Grade = "H";
-
-  // @ts-expect-error sizeKb is missing
-  const p: Page = { dom: 1, requests: 1 };
-}

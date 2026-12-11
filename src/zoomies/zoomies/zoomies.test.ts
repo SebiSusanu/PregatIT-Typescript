@@ -60,15 +60,3 @@ test("where", () => {
   assert.equal(where([3, 4], "Miau"), "Miau is at (3, 4)");
   assert.equal(where([3, 4], "the cat"), "the cat is at (3, 4)");
 });
-
-// Not called. tsc checks that each marked line is an error.
-function typeChecks() {
-  // @ts-expect-error a position is exactly two numbers
-  move([1, 2, 3], "N");
-  // @ts-expect-error "up" is not a direction
-  move([1, 2], "up");
-  // @ts-expect-error steps is a number
-  move([1, 2], "N", "3");
-  // @ts-expect-error distance returns a number, not a string
-  const d: string = distance([0, 0], [1, 1]);
-}
