@@ -1,504 +1,205 @@
-import { useEffect, useMemo, useReducer } from 'react';
-import { pinsLeft, sheet } from '../../src/scoresheet/scoresheet';
-import { Scoresheet } from './Scoresheet';
+import { type FormEvent, type ReactElement, useEffect, useReducer } from 'react';
 import './App.css';
+import { Scoresheet } from './Scoresheet.tsx';
+import {
+  createMatchState,
+  matchReducer,
+  type Competitor,
+} from '../../src/scoresheet/gameReducer.ts';
+import { pinsLeft } from '../../src/scoresheet/scoresheet.ts';
+import { score } from '../../src/bowling/bowling.ts';
 
-interface PlayerState {
-  id: number;
-  name: string;
-  rolls: number[];
-}
-
-interface GameState {
-  players: PlayerState[];
-  currentPlayerIndex: number;
-  isSimulating: boolean;
-}
-
-type GameAction =
-  | { type: 'ROLL'; playerId: number; pins: number }
-  | { type: 'START_SIMULATION' }
-  | { type: 'STOP_SIMULATION' }
-  | { type: 'RANDOM_STEP' }
-  | { type: 'UNDO'; playerId: number }
-  | { type: 'RENAME'; playerId: number; name: string }
-  | { type: 'ADD_PLAYER'; name?: string }
-  | { type: 'REMOVE_PLAYER'; playerId: number }
-  | { type: 'NEW_GAME'; names?: string[] };
-
-const ALL_PINS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-const SIMULATION_DELAY_MS = 400;
-
-function getCurrentScore(rolls: number[]): number {
-  let last = 0;
-  for (const frame of sheet(rolls)) {
-    if (frame.total !== null) {
-      last = frame.total;
-    }
-  }
-  return last;
-}
-
-function getCompletedFramesCount(rolls: number[]): number {
-  const frames = sheet(rolls);
-  let completed = 0;
-
-  for (let i = 0; i < 9; i++) {
-    const frame = frames[i];
-    if (frame && (frame.marks[0] === 'X' || frame.marks.length >= 2)) {
-      completed++;
-    }
-  }
-
-  if (pinsLeft(rolls) === null) {
-    completed = 10;
-  }
-
-  return completed;
-}
-
-function getNextActivePlayerIndex(
-  players: PlayerState[],
-  fromIndex: number,
-  includeCurrent = false,
-): number {
-  if (players.length === 0) return 0;
-
-  const startOffset = includeCurrent ? 0 : 1;
-  for (
-    let offset = startOffset;
-    offset < players.length + startOffset;
-    offset++
-  ) {
-    const idx = (fromIndex + offset) % players.length;
-    if (pinsLeft(players[idx].rolls) !== null) {
-      return idx;
-    }
-  }
-
-  return Math.min(fromIndex, players.length - 1);
-}
-
-function createPlayers(names: string[]): PlayerState[] {
-  return names.map((name, index) => ({
-    id: index + 1,
-    name,
-    rolls: [],
-  }));
-}
-
-function applySingleRoll(
-  state: GameState,
-  playerId: number,
-  pins: number,
-): GameState {
-  const activeIndex = getNextActivePlayerIndex(
-    state.players,
-    state.currentPlayerIndex,
-    true,
-  );
-  const activePlayer = state.players[activeIndex];
-  if (!activePlayer || activePlayer.id !== playerId) {
-    return state;
-  }
-
-  const standing = pinsLeft(activePlayer.rolls);
-  if (standing === null || pins < 0 || pins > standing) {
-    return state;
-  }
-
-  const completedBefore = getCompletedFramesCount(activePlayer.rolls);
-  const newRolls = [...activePlayer.rolls, pins];
-  const completedAfter = getCompletedFramesCount(newRolls);
-  const playerFinished = pinsLeft(newRolls) === null;
-
-  const updatedPlayers = state.players.map((player) =>
-    player.id === playerId ? { ...player, rolls: newRolls } : player,
+export function App(): ReactElement {
+  const [match, dispatch] = useReducer(matchReducer, undefined, () =>
+    createMatchState(),
   );
 
-  const frameJustFinished = completedAfter > completedBefore || playerFinished;
-  const nextIndex = frameJustFinished
-    ? getNextActivePlayerIndex(updatedPlayers, activeIndex, false)
-    : activeIndex;
+  const isMatchOver: boolean = match.competitors.every(
+    (c: Competitor): boolean => pinsLeft(c.rolls) === null,
+  );
 
-  return {
-    ...state,
-    players: updatedPlayers,
-    currentPlayerIndex: nextIndex,
-  };
-}
+  const bestScore: number | null = isMatchOver
+    ? Math.max(...match.competitors.map((c: Competitor): number => score(c.rolls)))
+    : null;
 
-function gameReducer(state: GameState, action: GameAction): GameState {
-  switch (action.type) {
-    case 'ROLL':
-      return applySingleRoll(state, action.playerId, action.pins);
-
-    case 'START_SIMULATION': {
-      const allDone =
-        state.players.length > 0 &&
-        state.players.every((p) => pinsLeft(p.rolls) === null);
-
-      if (allDone) {
-        const names = state.players.map(
-          (p, idx) => p.name.trim() || `Player ${idx + 1}`,
+  const topCompetitors: Competitor[] =
+    bestScore === null
+      ? []
+      : match.competitors.filter(
+          (c: Competitor): boolean => score(c.rolls) === bestScore,
         );
-        return {
-          players: createPlayers(names),
-          currentPlayerIndex: 0,
-          isSimulating: true,
-        };
-      }
 
-      return {
-        ...state,
-        currentPlayerIndex: getNextActivePlayerIndex(
-          state.players,
-          state.currentPlayerIndex,
-          true,
-        ),
-        isSimulating: true,
-      };
+  const outcomeMessage: string = !isMatchOver
+    ? ''
+    : topCompetitors.length > 1
+      ? `Tie: ${topCompetitors.map((c: Competitor): string => c.name).join(', ')}`
+      : `Winner: ${topCompetitors[0]?.name ?? 'None'}`;
+
+  useEffect((): void => {
+    document.title = isMatchOver ? outcomeMessage : 'Bowling sheet';
+  }, [isMatchOver, outcomeMessage]);
+
+  function handleJoinSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const rawName = new FormData(form).get('competitorName');
+    if (typeof rawName === 'string' && rawName.trim()) {
+      dispatch({ type: 'JOIN_PLAYER', name: rawName });
+      form.reset();
     }
-
-    case 'STOP_SIMULATION':
-      return {
-        ...state,
-        isSimulating: false,
-      };
-
-    case 'RANDOM_STEP': {
-      const activeIndex = getNextActivePlayerIndex(
-        state.players,
-        state.currentPlayerIndex,
-        true,
-      );
-      const activePlayer = state.players[activeIndex];
-      if (!activePlayer) {
-        return { ...state, isSimulating: false };
-      }
-
-      const standing = pinsLeft(activePlayer.rolls);
-      if (standing === null) {
-        return { ...state, isSimulating: false };
-      }
-
-      const knockedPins = Math.floor(Math.random() * (standing + 1));
-      const rolledState = applySingleRoll(
-        { ...state, currentPlayerIndex: activeIndex },
-        activePlayer.id,
-        knockedPins,
-      );
-
-      const nowAllFinished =
-        rolledState.players.length > 0 &&
-        rolledState.players.every((p) => pinsLeft(p.rolls) === null);
-
-      return {
-        ...rolledState,
-        isSimulating: !nowAllFinished,
-      };
-    }
-
-    case 'UNDO': {
-      const updatedPlayers = state.players.map((player) =>
-        player.id === action.playerId
-          ? { ...player, rolls: player.rolls.slice(0, -1) }
-          : player,
-      );
-      const undoIndex = updatedPlayers.findIndex(
-        (p) => p.id === action.playerId,
-      );
-      return {
-        players: updatedPlayers,
-        currentPlayerIndex: undoIndex >= 0 ? undoIndex : 0,
-        isSimulating: false,
-      };
-    }
-
-    case 'RENAME': {
-      return {
-        ...state,
-        players: state.players.map((player) =>
-          player.id === action.playerId
-            ? { ...player, name: action.name }
-            : player,
-        ),
-      };
-    }
-
-    case 'ADD_PLAYER': {
-      const nextId =
-        state.players.reduce((max, p) => Math.max(max, p.id), 0) + 1;
-      const name = action.name?.trim() || `Player ${nextId}`;
-      const updatedPlayers = [...state.players, { id: nextId, name, rolls: [] }];
-      return {
-        players: updatedPlayers,
-        currentPlayerIndex: getNextActivePlayerIndex(
-          updatedPlayers,
-          state.currentPlayerIndex,
-          true,
-        ),
-        isSimulating: false,
-      };
-    }
-
-    case 'REMOVE_PLAYER': {
-      if (state.players.length <= 1) return state;
-      const filtered = state.players.filter(
-        (player) => player.id !== action.playerId,
-      );
-      return {
-        players: filtered,
-        currentPlayerIndex: getNextActivePlayerIndex(
-          filtered,
-          Math.min(state.currentPlayerIndex, filtered.length - 1),
-          true,
-        ),
-        isSimulating: false,
-      };
-    }
-
-    case 'NEW_GAME': {
-      const names =
-        action.names ??
-        state.players.map((p, idx) => p.name.trim() || `Player ${idx + 1}`);
-      return {
-        players: createPlayers(names),
-        currentPlayerIndex: 0,
-        isSimulating: false,
-      };
-    }
-
-    default:
-      return state;
-  }
-}
-
-export default function App() {
-  const [state, dispatch] = useReducer(gameReducer, undefined, () => ({
-    players: createPlayers(['Player 1', 'Player 2']),
-    currentPlayerIndex: 0,
-    isSimulating: false,
-  }));
-
-  useEffect(() => {
-    if (!state.isSimulating) return;
-
-    const timer = window.setTimeout(() => {
-      dispatch({ type: 'RANDOM_STEP' });
-    }, SIMULATION_DELAY_MS);
-
-    return () => window.clearTimeout(timer);
-  }, [state.isSimulating, state]);
-
-  const activeIndex = useMemo(
-    () =>
-      getNextActivePlayerIndex(state.players, state.currentPlayerIndex, true),
-    [state.players, state.currentPlayerIndex],
-  );
-
-  const playerSummaries = useMemo(() => {
-    return state.players.map((player, index) => {
-      const standing = pinsLeft(player.rolls);
-      const isFinished = standing === null;
-      const totalScore = getCurrentScore(player.rolls);
-      const displayName = player.name.trim() || `Player ${index + 1}`;
-      const isTurn = !state.isSimulating && !isFinished && index === activeIndex;
-      return {
-        ...player,
-        displayName,
-        standing,
-        isFinished,
-        isTurn,
-        totalScore,
-      };
-    });
-  }, [state.players, state.isSimulating, activeIndex]);
-
-  const gameOutcome = useMemo(() => {
-    const allFinished =
-      playerSummaries.length > 0 && playerSummaries.every((p) => p.isFinished);
-
-    if (!allFinished) {
-      return {
-        allFinished: false,
-        winners: [] as typeof playerSummaries,
-        isTie: false,
-      };
-    }
-
-    const topScore = Math.max(...playerSummaries.map((p) => p.totalScore));
-    const winners = playerSummaries.filter((p) => p.totalScore === topScore);
-
-    return {
-      allFinished: true,
-      winners,
-      isTie: winners.length > 1,
-    };
-  }, [playerSummaries]);
-
-  const resultBanner = useMemo(() => {
-    if (!gameOutcome.allFinished) {
-      return '';
-    }
-
-    const topScore = gameOutcome.winners[0]?.totalScore ?? 0;
-    if (gameOutcome.isTie) {
-      const winnerNames = gameOutcome.winners
-        .map((w) => w.displayName)
-        .join(', ');
-      return `Draw! Co-winners: ${winnerNames} (${topScore} pts)`;
-    }
-
-    const winnerName = gameOutcome.winners[0]?.displayName ?? 'Player';
-    return `Winner: ${winnerName} with ${topScore} pts!`;
-  }, [gameOutcome]);
-
-  useEffect(() => {
-    document.title = resultBanner
-      ? `Bowling — ${resultBanner}`
-      : 'Bowling Scoresheet';
-  }, [resultBanner]);
-
-  function handleRandomRoll(playerId: number, standing: number | null) {
-    if (standing === null) return;
-    const knockedPins = Math.floor(Math.random() * (standing + 1));
-    dispatch({ type: 'ROLL', playerId, pins: knockedPins });
-  }
-
-  function handleNewGame() {
-    const names = state.players.map(
-      (p, index) => p.name.trim() || `Player ${index + 1}`,
-    );
-    dispatch({ type: 'NEW_GAME', names });
   }
 
   return (
-    <main className="alley">
-      <h1>BOWLING SCORESHEET</h1>
+    <main className="alley-container">
+      <h1 className="ss-title">Bowling sheet</h1>
 
-      <div className="controls">
-        <div className="actions">
-          <button type="button" onClick={() => dispatch({ type: 'ADD_PLAYER' })}>
-            Add player
-          </button>
-          {state.isSimulating ? (
-            <button
-              type="button"
-              onClick={() => dispatch({ type: 'STOP_SIMULATION' })}
-            >
-              Stop simulation
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => dispatch({ type: 'START_SIMULATION' })}
-            >
-              Simulate random game
-            </button>
-          )}
-          <button type="button" onClick={handleNewGame}>
-            New game
-          </button>
-        </div>
-      </div>
+      <form onSubmit={handleJoinSubmit} className="join-form">
+        <label>
+          New player{' '}
+          <input name="competitorName" required disabled={match.matchStarted} />
+        </label>
+        <button type="submit" disabled={match.matchStarted}>
+          Add player
+        </button>
+      </form>
 
-      <div className="boards">
-        {playerSummaries.map((player, index) => (
-          <section key={player.id} className="player-section">
-            <div className="player-toolbar">
-              <label>
-                Name:{' '}
-                <input
-                  type="text"
-                  value={player.name}
-                  onChange={(e) =>
-                    dispatch({
-                      type: 'RENAME',
-                      playerId: player.id,
-                      name: e.target.value,
-                    })
-                  }
+      <div className="lanes-list">
+        {match.competitors.map(
+          (competitor: Competitor, idx: number): ReactElement => {
+            const standing: number | null = pinsLeft(competitor.rolls);
+            const done: boolean = standing === null;
+            const hasTurn: boolean = match.currentIndex === idx && !done;
+
+            return (
+              <section key={competitor.id} className="lane-card">
+                <div className="lane-header">
+                  <label>
+                    Player name{' '}
+                    <input
+                      value={competitor.name}
+                      disabled={done}
+                      onChange={(e): void =>
+                        dispatch({
+                          type: 'SET_NAME',
+                          competitorId: competitor.id,
+                          name: e.currentTarget.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <span>
+                    Pins standing: {standing === null ? 'Finished (10 frames)' : standing}
+                  </span>
+                  <span>Score: {score(competitor.rolls)}</span>
+                </div>
+
+                <Scoresheet
+                  lane={idx + 1}
+                  name={competitor.name}
+                  rolls={competitor.rolls}
                 />
-              </label>
-              <span>
-                Pins standing:{' '}
-                {player.standing === null
-                  ? 'Finished (10 frames)'
-                  : player.standing}
-              </span>
-              <span>Score: {player.totalScore}</span>
-            </div>
 
-            <Scoresheet
-              lane={index + 1}
-              name={player.displayName}
-              rolls={player.rolls}
-            />
-
-            <div className="pin-buttons">
-              {ALL_PINS.map((pins) => {
-                const disabled =
-                  !player.isTurn ||
-                  player.standing === null ||
-                  pins > player.standing;
-                return (
+                <div className="lane-actions">
                   <button
-                    key={pins}
                     type="button"
-                    disabled={disabled}
-                    onClick={() =>
-                      dispatch({ type: 'ROLL', playerId: player.id, pins })
+                    disabled={!hasTurn}
+                    onClick={(): void => {
+                      if (standing !== null) {
+                        const randomPins = Math.floor(
+                          Math.random() * (standing + 1),
+                        );
+                        dispatch({
+                          type: 'SUBMIT_ROLL',
+                          competitorId: competitor.id,
+                          pins: randomPins,
+                        });
+                      }
+                    }}
+                  >
+                    Random roll
+                  </button>
+
+                  {Array.from(
+                    { length: (standing ?? 0) + 1 },
+                    (_: unknown, pinValue: number): ReactElement => (
+                      <button
+                        key={pinValue}
+                        type="button"
+                        disabled={!hasTurn}
+                        onClick={(): void =>
+                          dispatch({
+                            type: 'SUBMIT_ROLL',
+                            competitorId: competitor.id,
+                            pins: pinValue,
+                          })
+                        }
+                      >
+                        {pinValue}
+                      </button>
+                    ),
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={!hasTurn || competitor.rolls.length === 0}
+                    onClick={(): void =>
+                      dispatch({
+                        type: 'REVERT_LAST_ROLL',
+                        competitorId: competitor.id,
+                      })
                     }
                   >
-                    {pins}
+                    Undo
                   </button>
-                );
-              })}
-            </div>
 
-            <div className="actions">
-              <button
-                type="button"
-                disabled={!player.isTurn}
-                onClick={() => handleRandomRoll(player.id, player.standing)}
-              >
-                Roll ball (random)
-              </button>
-              <button
-                type="button"
-                disabled={state.isSimulating || player.rolls.length === 0}
-                onClick={() => dispatch({ type: 'UNDO', playerId: player.id })}
-              >
-                Undo
-              </button>
-              <button
-                type="button"
-                disabled={playerSummaries.length <= 1}
-                onClick={() =>
-                  dispatch({ type: 'REMOVE_PLAYER', playerId: player.id })
-                }
-              >
-                Remove player
-              </button>
-            </div>
-          </section>
-        ))}
+                  <button
+                    type="button"
+                    disabled={match.competitors.length <= 1}
+                    onClick={(): void =>
+                      dispatch({
+                        type: 'DROP_PLAYER',
+                        competitorId: competitor.id,
+                      })
+                    }
+                  >
+                    Remove player
+                  </button>
+                </div>
+              </section>
+            );
+          },
+        )}
       </div>
 
-      {gameOutcome.allFinished && (
-        <section className="game-summary">
-          <h2>Final Results</h2>
-          {resultBanner && <p className="winner-banner">{resultBanner}</p>}
-          <ul>
-            {playerSummaries.map((player) => (
-              <li key={player.id}>
-                <strong>{player.displayName}</strong>: {player.totalScore} pts
-              </li>
-            ))}
-          </ul>
+      <div className="match-footer-actions">
+        <button type="button" onClick={(): void => dispatch({ type: 'RESET_MATCH' })}>
+          New match
+        </button>
+      </div>
+
+      {isMatchOver && (
+        <section aria-live="polite" className="final-standings">
+          <h2>{outcomeMessage}</h2>
+          <h3>Final scores</h3>
+          <ol>
+            {match.competitors
+              .map((c: Competitor) => ({
+                id: c.id,
+                name: c.name,
+                total: score(c.rolls),
+              }))
+              .sort((a, b) => b.total - a.total)
+              .map((entry) => (
+                <li key={entry.id}>
+                  {entry.name}: {entry.total} points
+                  {entry.total === bestScore ? ' — winner' : ''}
+                </li>
+              ))}
+          </ol>
         </section>
       )}
     </main>
   );
 }
+
+export default App;
