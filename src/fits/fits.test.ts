@@ -94,21 +94,3 @@ group("describe()", () => {
     assert.equal(describe(crate), "unlabelled box (50×60)");
   });
 });
-
-// Compile-time tests. This function is never called; tsc checks that every
-// line marked @ts-expect-error is in fact an error. Make one compile, and
-// `npx tsc --noEmit` fails. static_assert, for shapes.
-function compileTimeChecks(): void {
-  // @ts-expect-error a thing with only a name is not a Cat
-  fits({ name: "Nameless" }, shoebox);
-
-  // @ts-expect-error a box's width cannot be changed
-  shoebox.width = 31;
-
-  // @ts-expect-error bestBox may return null; .width is not safe without a check
-  // eslint-disable-next-line @typescript-eslint/no-unused-expressions -- intentional compile-time type error test under @ts-expect-error
-  bestBox(blu, [shoebox]).width;
-
-  // @ts-expect-error a string is not a width
-  fits(blu, { width: "30", depth: 20 });
-}

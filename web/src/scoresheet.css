@@ -1,0 +1,35 @@
+.scoresheet {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.ss-frames {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(48px, 1fr));
+  gap: 4px;
+}
+
+.ss-frame {
+  border: 1px solid currentColor;
+  padding: 4px;
+  text-align: center;
+}
+
+.ss-marks {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  min-height: 20px;
+}
+
+.ss-frame-total {
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.ss-summary {
+  padding: 0 8px;
+  text-align: center;
+}

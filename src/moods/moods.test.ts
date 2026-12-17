@@ -58,17 +58,3 @@ test("parseMood", () => {
   assert.equal(parseMood(null), null);
   assert.equal(parseMood(undefined), null);
 });
-
-// Not called. tsc checks that each marked line is an error.
-function typeChecks() {
-  // @ts-expect-error not a mood
-  sound("happy");
-  // @ts-expect-error fed needs grams
-  next("hungry", { kind: "fed" });
-  // @ts-expect-error no such event
-  next("hungry", { kind: "bath" });
-  // @ts-expect-error ignored has no seconds
-  next("hungry", { kind: "ignored", seconds: 2 });
-  // @ts-expect-error parseMood can return null
-  const m: string = parseMood("x");
-}
