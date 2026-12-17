@@ -17,17 +17,17 @@ function formatTenthFrameMarks(tenthRolls: Roll[]): string[] {
   if (r1 !== undefined) {
     marks.push(r1 === 10 ? 'X' : String(r1));
   }
-  if (r2 !== undefined) {
+  if (r1 !== undefined && r2 !== undefined) {
     if (r1 === 10) {
       marks.push(r2 === 10 ? 'X' : String(r2));
-    } else if (r1 !== undefined && r1 + r2 === 10) {
+    } else if (r1 + r2 === 10) {
       marks.push('/');
     } else {
       marks.push(String(r2));
     }
   }
-  if (r3 !== undefined) {
-    if (r1 === 10 && r2 !== undefined && r2 < 10 && r2 + r3 === 10) {
+  if (r1 !== undefined && r2 !== undefined && r3 !== undefined) {
+    if (r1 === 10 && r2 < 10 && r2 + r3 === 10) {
       marks.push('/');
     } else {
       marks.push(r3 === 10 ? 'X' : String(r3));
@@ -95,11 +95,8 @@ export function sheet(rolls: Roll[]): FrameEntry[] {
       const r2 = tenthRolls[1];
       const marks = formatTenthFrameMarks(tenthRolls);
 
-      const needsThird =
-        r1 === 10 || (r1 !== undefined && r2 !== undefined && r1 + r2 === 10);
-      const completedTenth = needsThird
-        ? tenthRolls.length >= 3
-        : tenthRolls.length >= 2;
+      const needsThird = r1 === 10 || (r1 !== undefined && r2 !== undefined && r1 + r2 === 10);
+      const completedTenth = needsThird ? tenthRolls.length >= 3 : tenthRolls.length >= 2;
 
       let total: number | null = null;
       if (completedTenth) {
@@ -121,20 +118,14 @@ export function pinsLeft(rolls: number[]): number | null {
   let cursor = 0;
 
   for (let frameIdx = 0; frameIdx < TOTAL_FRAMES - 1; frameIdx++) {
-    if (cursor >= rolls.length) {
-      return 10;
-    }
+    if (cursor >= rolls.length) return 10;
     const first = rolls[cursor];
-    if (first === undefined) {
-      return 10;
-    }
+    if (first === undefined) return 10;
     if (first === 10) {
       cursor += 1;
     } else {
       const second = rolls[cursor + 1];
-      if (second === undefined) {
-        return 10 - first;
-      }
+      if (second === undefined) return 10 - first;
       cursor += 2;
     }
   }

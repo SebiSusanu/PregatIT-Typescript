@@ -1,76 +1,36 @@
-import {
-  type FormEvent,
-  type ReactElement,
-  useEffect,
-  useMemo,
-  useReducer,
-} from 'react';
+import { type FormEvent, type ReactElement, useEffect, useMemo, useReducer } from 'react';
 import './App.css';
 import { Scoresheet } from './Scoresheet.tsx';
-import {
-  createMatchState,
-  matchReducer,
-  type Competitor,
-} from '../../src/scoresheet/gameReducer.ts';
+import { createMatchState, matchReducer, type Competitor } from '../../src/scoresheet/gameReducer.ts';
 import { isGameFinished, pinsLeft } from '../../src/scoresheet/scoresheet.ts';
 import { score } from '../../src/bowling/bowling.ts';
 
 export function App(): ReactElement {
-  const [match, dispatch] = useReducer(matchReducer, undefined, () =>
-    createMatchState(),
-  );
+  const [match, dispatch] = useReducer(matchReducer, undefined, () => createMatchState());
 
-  const isMatchOver: boolean = useMemo(
-    () =>
-      match.competitors.length > 0 &&
-      match.competitors.every((c: Competitor): boolean =>
-        isGameFinished(c.rolls),
-      ),
-    [match.competitors],
-  );
-
-  const activePlayerName: string =
-    match.competitors[match.currentIndex]?.name ?? 'Player';
-
-  const bestScore: number | null = useMemo(
-    () =>
-      isMatchOver
-        ? Math.max(
-            ...match.competitors.map((c: Competitor): number => score(c.rolls)),
-          )
-        : null,
-    [isMatchOver, match.competitors],
-  );
-
-  const topCompetitors: Competitor[] = useMemo(
-    () =>
-      bestScore === null
-        ? []
-        : match.competitors.filter(
-            (c: Competitor): boolean => score(c.rolls) === bestScore,
-          ),
-    [bestScore, match.competitors],
-  );
-
-  const outcomeMessage: string = !isMatchOver
-    ? ''
-    : topCompetitors.length > 1
-      ? `Tie: ${topCompetitors.map((c: Competitor): string => c.name).join(', ')}`
-      : `Winner: ${topCompetitors[0]?.name ?? 'None'}`;
+  const isMatchOver =
+    match.competitors.length > 0 && match.competitors.every((c) => isGameFinished(c.rolls));
 
   const standings = useMemo(
     () =>
       match.competitors
-        .map((c: Competitor) => ({
-          id: c.id,
-          name: c.name,
-          total: score(c.rolls),
-        }))
+        .map((c) => ({ id: c.id, name: c.name, total: score(c.rolls) }))
         .sort((a, b) => b.total - a.total),
     [match.competitors],
   );
 
-  useEffect((): void => {
+  const bestScore = isMatchOver && standings[0] ? standings[0].total : null;
+  const winners = bestScore === null ? [] : standings.filter((s) => s.total === bestScore);
+
+  const outcomeMessage = !isMatchOver
+    ? ''
+    : winners.length > 1
+      ? `Tie: ${winners.map((w) => w.name).join(', ')}`
+      : `Winner: ${winners[0]?.name ?? 'None'}`;
+
+  const activePlayerName = match.competitors[match.currentIndex]?.name ?? 'Player';
+
+  useEffect(() => {
     document.title = isMatchOver ? outcomeMessage : 'Bowling sheet';
   }, [isMatchOver, outcomeMessage]);
 
@@ -94,8 +54,7 @@ export function App(): ReactElement {
 
       <form onSubmit={handleJoinSubmit} className="join-form">
         <label>
-          New player{' '}
-          <input name="competitorName" required disabled={match.matchStarted} />
+          New player <input name="competitorName" required disabled={match.matchStarted} />
         </label>
         <button type="submit" disabled={match.matchStarted}>
           Add player
@@ -103,124 +62,91 @@ export function App(): ReactElement {
       </form>
 
       <div className="lanes-list">
-        {match.competitors.map(
-          (competitor: Competitor, idx: number): ReactElement => {
-            const standing: number | null = pinsLeft(competitor.rolls);
-            const done: boolean = isGameFinished(competitor.rolls);
-            const hasTurn: boolean = match.currentIndex === idx && !done;
+        {match.competitors.map((competitor: Competitor, idx: number): ReactElement => {
+          const standing = pinsLeft(competitor.rolls);
+          const done = isGameFinished(competitor.rolls);
+          const hasTurn = match.currentIndex === idx && !done;
 
-            return (
-              <section
-                key={competitor.id}
-                className="lane-card"
-                aria-current={hasTurn ? 'step' : undefined}
-              >
-                <div className="lane-header">
-                  <label>
-                    Player name{' '}
-                    <input
-                      value={competitor.name}
-                      disabled={done}
-                      onChange={(e): void =>
-                        dispatch({
-                          type: 'SET_NAME',
-                          competitorId: competitor.id,
-                          name: e.currentTarget.value,
-                        })
-                      }
-                    />
-                  </label>
-                  <span>
-                    Pins standing:{' '}
-                    {standing === null ? 'Finished (10 frames)' : standing}
-                  </span>
-                  <span>Score: {score(competitor.rolls)}</span>
-                  {hasTurn && <span className="turn-badge">Your turn</span>}
-                </div>
+          return (
+            <section
+              key={competitor.id}
+              className="lane-card"
+              aria-current={hasTurn ? 'step' : undefined}
+            >
+              <div className="lane-header">
+                <label>
+                  Player name{' '}
+                  <input
+                    value={competitor.name}
+                    disabled={done}
+                    onChange={(e) =>
+                      dispatch({
+                        type: 'SET_NAME',
+                        competitorId: competitor.id,
+                        name: e.currentTarget.value,
+                      })
+                    }
+                  />
+                </label>
+                <span>Pins standing: {standing === null ? 'Finished (10 frames)' : standing}</span>
+                <span>Score: {score(competitor.rolls)}</span>
+                {hasTurn && <span className="turn-badge">Your turn</span>}
+              </div>
 
-                <Scoresheet
-                  lane={idx + 1}
-                  name={competitor.name}
-                  rolls={competitor.rolls}
-                />
+              <Scoresheet lane={idx + 1} name={competitor.name} rolls={competitor.rolls} />
 
-                <div className="lane-actions">
+              <div className="lane-actions">
+                <button
+                  type="button"
+                  disabled={!hasTurn}
+                  onClick={() => {
+                    if (standing !== null) {
+                      const randomPins = Math.floor(Math.random() * (standing + 1));
+                      dispatch({ type: 'SUBMIT_ROLL', competitorId: competitor.id, pins: randomPins });
+                    }
+                  }}
+                >
+                  Random roll
+                </button>
+
+                {Array.from({ length: (standing ?? 0) + 1 }, (_, pinValue): ReactElement => (
                   <button
+                    key={pinValue}
                     type="button"
                     disabled={!hasTurn}
-                    onClick={(): void => {
-                      if (standing !== null) {
-                        const randomPins = Math.floor(
-                          Math.random() * (standing + 1),
-                        );
-                        dispatch({
-                          type: 'SUBMIT_ROLL',
-                          competitorId: competitor.id,
-                          pins: randomPins,
-                        });
-                      }
-                    }}
-                  >
-                    Random roll
-                  </button>
-
-                  {Array.from(
-                    { length: (standing ?? 0) + 1 },
-                    (_: unknown, pinValue: number): ReactElement => (
-                      <button
-                        key={pinValue}
-                        type="button"
-                        disabled={!hasTurn}
-                        onClick={(): void =>
-                          dispatch({
-                            type: 'SUBMIT_ROLL',
-                            competitorId: competitor.id,
-                            pins: pinValue,
-                          })
-                        }
-                      >
-                        {pinValue}
-                      </button>
-                    ),
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={competitor.rolls.length === 0}
-                    onClick={(): void =>
-                      dispatch({
-                        type: 'REVERT_LAST_ROLL',
-                        competitorId: competitor.id,
-                      })
+                    onClick={() =>
+                      dispatch({ type: 'SUBMIT_ROLL', competitorId: competitor.id, pins: pinValue })
                     }
                   >
-                    Undo
+                    {pinValue}
                   </button>
+                ))}
 
-                  <button
-                    type="button"
-                    disabled={match.competitors.length <= 1}
-                    onClick={(): void =>
-                      dispatch({
-                        type: 'DROP_PLAYER',
-                        competitorId: competitor.id,
-                      })
-                    }
-                  >
-                    Remove player
-                  </button>
-                </div>
-              </section>
-            );
-          },
-        )}
+                <button
+                  type="button"
+                  disabled={competitor.rolls.length === 0}
+                  onClick={() =>
+                    dispatch({ type: 'REVERT_LAST_ROLL', competitorId: competitor.id })
+                  }
+                >
+                  Undo
+                </button>
+
+                <button
+                  type="button"
+                  disabled={match.competitors.length <= 1}
+                  onClick={() => dispatch({ type: 'DROP_PLAYER', competitorId: competitor.id })}
+                >
+                  Remove player
+                </button>
+              </div>
+            </section>
+          );
+        })}
       </div>
 
       <div className="match-footer-actions">
-        <button
-          type="button"
-          onClick={(): void => dispatch({ type: 'RESET_MATCH' })}
-        >
+        <button type="button" onClick={() => dispatch({ type: 'RESET_MATCH' })}>
           New match
         </button>
       </div>

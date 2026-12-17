@@ -1,13 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  completedFramesCount,
-  pinsLeft,
-  remainingPotential,
-  sheet,
-  type FrameEntry,
-  type Roll,
-} from './scoresheet.ts';
+import { completedFramesCount, pinsLeft, remainingPotential, sheet, type FrameEntry, type Roll } from './scoresheet.ts';
 import { score } from '../bowling/bowling.ts';
 
 describe('scoresheet pure helpers', () => {
@@ -53,12 +46,9 @@ describe('scoresheet pure helpers', () => {
     assert.equal(pinsLeft([3]), 7);
     assert.equal(pinsLeft([3, 7]), 10);
     assert.equal(pinsLeft([10]), 10);
-
-    // 10th frame bonus rolls still have pins standing until the final roll
     assert.equal(pinsLeft([...filler, 6, 4]), 10);
     assert.equal(pinsLeft([...filler, 10]), 10);
     assert.equal(pinsLeft([...filler, 10, 4]), 6);
-
     assert.equal(pinsLeft(Array(20).fill(0)), null);
     assert.equal(pinsLeft(Array(12).fill(10)), null);
   });
@@ -70,9 +60,7 @@ describe('scoresheet pure helpers', () => {
     assert.equal(remainingPotential(perfectGame), 300);
     assert.equal(score(perfectGame), 300);
 
-    const fullGame: Roll[] = [
-      5, 5, 4, 5, 8, 2, 10, 0, 10, 10, 6, 2, 10, 4, 6, 10, 10, 6,
-    ];
+    const fullGame: Roll[] = [5, 5, 4, 5, 8, 2, 10, 0, 10, 10, 6, 2, 10, 4, 6, 10, 10, 6];
     assert.equal(pinsLeft(fullGame), null);
     assert.equal(remainingPotential(fullGame), score(fullGame));
   });
