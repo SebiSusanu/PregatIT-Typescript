@@ -1,11 +1,6 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useMemo } from 'react';
 import { score } from '../../src/bowling/bowling.ts';
-import {
-  remainingPotential,
-  sheet,
-  type FrameEntry,
-  type Roll,
-} from '../../src/scoresheet/scoresheet.ts';
+import { remainingPotential, sheet, type FrameEntry, type Roll } from '../../src/scoresheet/scoresheet.ts';
 import './scoresheet.css';
 
 interface ScoresheetProps {
@@ -15,27 +10,23 @@ interface ScoresheetProps {
 }
 
 export function Scoresheet({ lane, name, rolls }: ScoresheetProps): ReactElement {
-  const frames: FrameEntry[] = sheet(rolls);
-  const totalScore: number = score(rolls);
-  const potentialScore: number = remainingPotential(rolls);
+  const frames: FrameEntry[] = useMemo(() => sheet(rolls), [rolls]);
+  const totalScore: number = useMemo(() => score(rolls), [rolls]);
+  const potentialScore: number = useMemo(() => remainingPotential(rolls), [rolls]);
 
   return (
-    <div className="scoresheet">
+    <div className="scoresheet" role="region" aria-label={`Lane ${lane} scoresheet for ${name}`}>
       <div className="ss-lane">{lane}</div>
       <div className="ss-name">{name}</div>
 
       <div className="ss-frames">
         {frames.map((frame: FrameEntry, idx: number): ReactElement => {
-          const tenthFrame = idx === 9;
-          const slots: string[] = tenthFrame
-            ? [frame.marks[0] ?? '', frame.marks[1] ?? '', frame.marks[2] ?? '']
-            : [frame.marks[0] ?? '', frame.marks[1] ?? ''];
+          const isTenthFrame = idx === 9;
+          const slotCount = isTenthFrame ? 3 : 2;
+          const slots = Array.from({ length: slotCount }, (_, i) => frame.marks[i] ?? '');
 
           return (
-            <div
-              key={idx}
-              className={`ss-frame ${tenthFrame ? 'ss-frame-10' : ''}`}
-            >
+            <div key={idx} className={`ss-frame ${isTenthFrame ? 'ss-frame-10' : ''}`} aria-label={`Frame ${idx + 1}`}>
               <div className="ss-frame-num">{idx + 1}</div>
               <div className="ss-marks">
                 {slots.map((mark, slotIdx): ReactElement => (

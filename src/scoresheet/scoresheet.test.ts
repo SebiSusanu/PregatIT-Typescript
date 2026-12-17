@@ -1,13 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  completedFramesCount,
-  pinsLeft,
-  remainingPotential,
-  sheet,
-  type FrameEntry,
-  type Roll,
-} from './scoresheet.ts';
+import { completedFramesCount, pinsLeft, remainingPotential, sheet, type FrameEntry, type Roll } from './scoresheet.ts';
 import { score } from '../bowling/bowling.ts';
 
 describe('scoresheet pure helpers', () => {
@@ -31,6 +24,14 @@ describe('scoresheet pure helpers', () => {
     assert.deepEqual(frames[1], { marks: [], total: null });
   });
 
+  it('tracks completedFramesCount across open frames, spares, and strikes', () => {
+    assert.equal(completedFramesCount([4]), 0);
+    assert.equal(completedFramesCount([4, 3]), 1);
+    assert.equal(completedFramesCount([10]), 1);
+    assert.equal(completedFramesCount([10, 6, 4]), 2);
+    assert.equal(completedFramesCount(Array(12).fill(10)), 10);
+  });
+
   it('handles 10th frame combinations including spare and strike bonuses', () => {
     const filler: Roll[] = Array(18).fill(0);
     assert.deepEqual(sheet([...filler, 10, 10, 4])[9]?.marks, ['X', 'X', '4']);
@@ -38,11 +39,16 @@ describe('scoresheet pure helpers', () => {
     assert.deepEqual(sheet([...filler, 10, 3, 7])[9]?.marks, ['X', '3', '/']);
   });
 
-  it('computes pinsLeft across frames and returns null on finished games', () => {
+  it('computes pinsLeft across frames, 10th frame bonus rolls, and returns null on finished games', () => {
+    const filler: Roll[] = Array(18).fill(0);
+
     assert.equal(pinsLeft([]), 10);
     assert.equal(pinsLeft([3]), 7);
     assert.equal(pinsLeft([3, 7]), 10);
     assert.equal(pinsLeft([10]), 10);
+    assert.equal(pinsLeft([...filler, 6, 4]), 10);
+    assert.equal(pinsLeft([...filler, 10]), 10);
+    assert.equal(pinsLeft([...filler, 10, 4]), 6);
     assert.equal(pinsLeft(Array(20).fill(0)), null);
     assert.equal(pinsLeft(Array(12).fill(10)), null);
   });
@@ -50,9 +56,11 @@ describe('scoresheet pure helpers', () => {
   it('computes remainingPotential up to 300 on empty rolls and equals score when done', () => {
     assert.equal(remainingPotential([]), 300);
 
-    const fullGame: Roll[] = [
-      5, 5, 4, 5, 8, 2, 10, 0, 10, 10, 6, 2, 10, 4, 6, 10, 10, 6,
-    ];
+    const perfectGame: Roll[] = Array(12).fill(10);
+    assert.equal(remainingPotential(perfectGame), 300);
+    assert.equal(score(perfectGame), 300);
+
+    const fullGame: Roll[] = [5, 5, 4, 5, 8, 2, 10, 0, 10, 10, 6, 2, 10, 4, 6, 10, 10, 6];
     assert.equal(pinsLeft(fullGame), null);
     assert.equal(remainingPotential(fullGame), score(fullGame));
   });
