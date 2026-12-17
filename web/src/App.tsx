@@ -1,9 +1,13 @@
 import { type FormEvent, type ReactElement, useEffect, useMemo, useReducer } from 'react';
 import './App.css';
 import { Scoresheet } from './Scoresheet.tsx';
-import { createMatchState, matchReducer, type Competitor } from '../../src/scoresheet/gameReducer.ts';
-import { isGameFinished, pinsLeft } from '../../src/scoresheet/scoresheet.ts';
+import { createMatchState, matchReducer, type Competitor, type TurnState } from '../../src/scoresheet/gameReducer.ts';
+import { isGameFinished, pinsLeft, type Roll } from '../../src/scoresheet/scoresheet.ts';
 import { score } from '../../src/bowling/bowling.ts';
+
+function pickRandomPins(standing: number): Roll {
+  return Math.floor(Math.random() * (standing + 1)) as Roll;
+}
 
 export function App(): ReactElement {
   const [match, dispatch] = useReducer(matchReducer, undefined, () => createMatchState());
@@ -41,6 +45,29 @@ export function App(): ReactElement {
     if (typeof rawName === 'string' && rawName.trim()) {
       dispatch({ type: 'JOIN_PLAYER', name: rawName });
       form.reset();
+    }
+  }
+
+  function handleSimulateMatch(): void {
+    let simState: TurnState = match;
+    let safety = 0;
+
+    while (safety < 300) {
+      safety++;
+      const allDone =
+        simState.competitors.length > 0 &&
+        simState.competitors.every((c) => isGameFinished(c.rolls));
+      if (allDone) break;
+
+      const active = simState.competitors[simState.currentIndex];
+      if (!active) break;
+
+      const standing = pinsLeft(active.rolls);
+      if (standing === null) break;
+
+      const pins = pickRandomPins(standing);
+      dispatch({ type: 'SUBMIT_ROLL', competitorId: active.id, pins });
+      simState = matchReducer(simState, { type: 'SUBMIT_ROLL', competitorId: active.id, pins });
     }
   }
 
@@ -101,8 +128,11 @@ export function App(): ReactElement {
                   disabled={!hasTurn}
                   onClick={() => {
                     if (standing !== null) {
-                      const randomPins = Math.floor(Math.random() * (standing + 1));
-                      dispatch({ type: 'SUBMIT_ROLL', competitorId: competitor.id, pins: randomPins });
+                      dispatch({
+                        type: 'SUBMIT_ROLL',
+                        competitorId: competitor.id,
+                        pins: pickRandomPins(standing),
+                      });
                     }
                   }}
                 >
@@ -146,6 +176,9 @@ export function App(): ReactElement {
       </div>
 
       <div className="match-footer-actions">
+        <button type="button" disabled={isMatchOver} onClick={handleSimulateMatch}>
+          Simulate match
+        </button>
         <button type="button" onClick={() => dispatch({ type: 'RESET_MATCH' })}>
           New match
         </button>
