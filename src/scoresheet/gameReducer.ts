@@ -50,6 +50,10 @@ function rebuildState(
   };
 }
 
+function hasAnyRolls(competitors: Competitor[]): boolean {
+  return competitors.some((c) => c.rolls.length > 0);
+}
+
 export function createMatchState(names: string[] = DEFAULT_ROSTER): TurnState {
   const competitors: Competitor[] = names.map((raw, idx) => ({
     id: idx + 1,
@@ -83,7 +87,11 @@ export function matchReducer(state: TurnState, action: MatchAction): TurnState {
   switch (action.type) {
     case 'JOIN_PLAYER': {
       if (state.matchStarted) {
-        return rebuildState(state.competitors, state.currentIndex, state.matchStarted);
+        return rebuildState(
+          state.competitors,
+          state.currentIndex,
+          state.matchStarted,
+        );
       }
       const trimmed = action.name.trim();
       if (!trimmed) {
@@ -112,9 +120,10 @@ export function matchReducer(state: TurnState, action: MatchAction): TurnState {
     }
 
     case 'SET_NAME': {
+      const normalizedName = action.name.trim();
       const updated: Competitor[] = state.competitors.map((c) => ({
         id: c.id,
-        name: c.id === action.competitorId ? action.name : c.name,
+        name: c.id === action.competitorId ? normalizedName : c.name,
         rolls: [...c.rolls],
       }));
 
@@ -123,14 +132,22 @@ export function matchReducer(state: TurnState, action: MatchAction): TurnState {
 
     case 'DROP_PLAYER': {
       if (state.competitors.length <= 1) {
-        return rebuildState(state.competitors, state.currentIndex, state.matchStarted);
+        return rebuildState(
+          state.competitors,
+          state.currentIndex,
+          state.matchStarted,
+        );
       }
 
       const targetIdx = state.competitors.findIndex(
         (c) => c.id === action.competitorId,
       );
       if (targetIdx === -1) {
-        return rebuildState(state.competitors, state.currentIndex, state.matchStarted);
+        return rebuildState(
+          state.competitors,
+          state.currentIndex,
+          state.matchStarted,
+        );
       }
 
       const remaining: Competitor[] = cloneCompetitors(
@@ -139,7 +156,11 @@ export function matchReducer(state: TurnState, action: MatchAction): TurnState {
       const safeBase = Math.min(targetIdx, remaining.length - 1);
       const nextIdx = findNextTurnIndex(remaining, safeBase, true);
 
-      return rebuildState(remaining, nextIdx, state.matchStarted);
+      return rebuildState(
+        remaining,
+        nextIdx,
+        hasAnyRolls(remaining),
+      );
     }
 
     case 'SUBMIT_ROLL': {
@@ -177,12 +198,23 @@ export function matchReducer(state: TurnState, action: MatchAction): TurnState {
     }
 
     case 'REVERT_LAST_ROLL': {
-      const active = state.competitors[state.currentIndex];
-      if (!active || active.id !== action.competitorId) {
-        throw new Error('Cannot revert roll while another competitor is active.');
+      const targetIdx = state.competitors.findIndex(
+        (c) => c.id === action.competitorId,
+      );
+      const target = targetIdx >= 0 ? state.competitors[targetIdx] : undefined;
+      if (!target) {
+        return rebuildState(
+          state.competitors,
+          state.currentIndex,
+          state.matchStarted,
+        );
       }
-      if (active.rolls.length === 0) {
-        return rebuildState(state.competitors, state.currentIndex, state.matchStarted);
+      if (target.rolls.length === 0) {
+        return rebuildState(
+          state.competitors,
+          state.currentIndex,
+          state.matchStarted,
+        );
       }
 
       const nextCompetitors: Competitor[] = state.competitors.map((c) => ({
@@ -191,10 +223,24 @@ export function matchReducer(state: TurnState, action: MatchAction): TurnState {
         rolls: c.id === action.competitorId ? c.rolls.slice(0, -1) : [...c.rolls],
       }));
 
-      return rebuildState(nextCompetitors, state.currentIndex, state.matchStarted);
+      const revertedCompetitor = nextCompetitors[targetIdx];
+      const nextIndex =
+        revertedCompetitor && pinsLeft(revertedCompetitor.rolls) !== null
+          ? targetIdx
+          : state.currentIndex;
+
+      return rebuildState(
+        nextCompetitors,
+        nextIndex,
+        hasAnyRolls(nextCompetitors),
+      );
     }
 
     default:
-      return rebuildState(state.competitors, state.currentIndex, state.matchStarted);
+      return rebuildState(
+        state.competitors,
+        state.currentIndex,
+        state.matchStarted,
+      );
   }
 }

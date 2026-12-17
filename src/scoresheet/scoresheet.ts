@@ -8,6 +8,35 @@ export interface FrameEntry {
   total: number | null;
 }
 
+function formatTenthFrameMarks(tenthRolls: Roll[]): string[] {
+  const r1 = tenthRolls[0];
+  const r2 = tenthRolls[1];
+  const r3 = tenthRolls[2];
+  const marks: string[] = [];
+
+  if (r1 !== undefined) {
+    marks.push(r1 === 10 ? 'X' : String(r1));
+  }
+  if (r2 !== undefined) {
+    if (r1 === 10) {
+      marks.push(r2 === 10 ? 'X' : String(r2));
+    } else if (r1 !== undefined && r1 + r2 === 10) {
+      marks.push('/');
+    } else {
+      marks.push(String(r2));
+    }
+  }
+  if (r3 !== undefined) {
+    if (r1 === 10 && r2 !== undefined && r2 < 10 && r2 + r3 === 10) {
+      marks.push('/');
+    } else {
+      marks.push(r3 === 10 ? 'X' : String(r3));
+    }
+  }
+
+  return marks;
+}
+
 export function sheet(rolls: Roll[]): FrameEntry[] {
   const frames: FrameEntry[] = [];
   let cursor = 0;
@@ -19,7 +48,7 @@ export function sheet(rolls: Roll[]): FrameEntry[] {
       continue;
     }
 
-    if (frameIdx < 9) {
+    if (frameIdx < TOTAL_FRAMES - 1) {
       const first = rolls[cursor];
       if (first === undefined) {
         frames.push({ marks: [], total: null });
@@ -64,28 +93,7 @@ export function sheet(rolls: Roll[]): FrameEntry[] {
       const tenthRolls = rolls.slice(cursor);
       const r1 = tenthRolls[0];
       const r2 = tenthRolls[1];
-      const r3 = tenthRolls[2];
-      const marks: string[] = [];
-
-      if (r1 !== undefined) {
-        marks.push(r1 === 10 ? 'X' : String(r1));
-      }
-      if (r2 !== undefined) {
-        if (r1 === 10) {
-          marks.push(r2 === 10 ? 'X' : String(r2));
-        } else if (r1 !== undefined && r1 + r2 === 10) {
-          marks.push('/');
-        } else {
-          marks.push(String(r2));
-        }
-      }
-      if (r3 !== undefined) {
-        if (r1 === 10 && r2 !== undefined && r2 < 10 && r2 + r3 === 10) {
-          marks.push('/');
-        } else {
-          marks.push(r3 === 10 ? 'X' : String(r3));
-        }
-      }
+      const marks = formatTenthFrameMarks(tenthRolls);
 
       const needsThird =
         r1 === 10 || (r1 !== undefined && r2 !== undefined && r1 + r2 === 10);
@@ -146,10 +154,14 @@ export function pinsLeft(rolls: number[]): number | null {
   return null;
 }
 
+export function isGameFinished(rolls: number[]): boolean {
+  return pinsLeft(rolls) === null;
+}
+
 export function remainingPotential(rolls: Roll[]): number {
   const copy: Roll[] = [...rolls];
   let standing = pinsLeft(copy);
-  while (standing !== null) {
+  while (standing !== null && standing >= 0 && standing <= 10) {
     copy.push(standing as Roll);
     standing = pinsLeft(copy);
   }
@@ -160,12 +172,12 @@ export function completedFramesCount(rolls: Roll[]): number {
   const frames = sheet(rolls);
   let done = 0;
 
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < TOTAL_FRAMES - 1; i++) {
     const f = frames[i];
     if (f && (f.marks[0] === 'X' || f.marks.length === 2)) {
       done++;
     }
   }
 
-  return pinsLeft(rolls) === null ? 10 : done;
+  return isGameFinished(rolls) ? TOTAL_FRAMES : done;
 }

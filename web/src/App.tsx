@@ -1,4 +1,10 @@
-import { type FormEvent, type ReactElement, useEffect, useReducer } from 'react';
+import {
+  type FormEvent,
+  type ReactElement,
+  useEffect,
+  useMemo,
+  useReducer,
+} from 'react';
 import './App.css';
 import { Scoresheet } from './Scoresheet.tsx';
 import {
@@ -6,7 +12,7 @@ import {
   matchReducer,
   type Competitor,
 } from '../../src/scoresheet/gameReducer.ts';
-import { pinsLeft } from '../../src/scoresheet/scoresheet.ts';
+import { isGameFinished, pinsLeft } from '../../src/scoresheet/scoresheet.ts';
 import { score } from '../../src/bowling/bowling.ts';
 
 export function App(): ReactElement {
@@ -14,26 +20,55 @@ export function App(): ReactElement {
     createMatchState(),
   );
 
-  const isMatchOver: boolean = match.competitors.every(
-    (c: Competitor): boolean => pinsLeft(c.rolls) === null,
+  const isMatchOver: boolean = useMemo(
+    () =>
+      match.competitors.length > 0 &&
+      match.competitors.every((c: Competitor): boolean =>
+        isGameFinished(c.rolls),
+      ),
+    [match.competitors],
   );
 
-  const bestScore: number | null = isMatchOver
-    ? Math.max(...match.competitors.map((c: Competitor): number => score(c.rolls)))
-    : null;
+  const activePlayerName: string =
+    match.competitors[match.currentIndex]?.name ?? 'Player';
 
-  const topCompetitors: Competitor[] =
-    bestScore === null
-      ? []
-      : match.competitors.filter(
-          (c: Competitor): boolean => score(c.rolls) === bestScore,
-        );
+  const bestScore: number | null = useMemo(
+    () =>
+      isMatchOver
+        ? Math.max(
+            ...match.competitors.map((c: Competitor): number => score(c.rolls)),
+          )
+        : null,
+    [isMatchOver, match.competitors],
+  );
+
+  const topCompetitors: Competitor[] = useMemo(
+    () =>
+      bestScore === null
+        ? []
+        : match.competitors.filter(
+            (c: Competitor): boolean => score(c.rolls) === bestScore,
+          ),
+    [bestScore, match.competitors],
+  );
 
   const outcomeMessage: string = !isMatchOver
     ? ''
     : topCompetitors.length > 1
       ? `Tie: ${topCompetitors.map((c: Competitor): string => c.name).join(', ')}`
       : `Winner: ${topCompetitors[0]?.name ?? 'None'}`;
+
+  const standings = useMemo(
+    () =>
+      match.competitors
+        .map((c: Competitor) => ({
+          id: c.id,
+          name: c.name,
+          total: score(c.rolls),
+        }))
+        .sort((a, b) => b.total - a.total),
+    [match.competitors],
+  );
 
   useEffect((): void => {
     document.title = isMatchOver ? outcomeMessage : 'Bowling sheet';
@@ -53,6 +88,10 @@ export function App(): ReactElement {
     <main className="alley-container">
       <h1 className="ss-title">Bowling sheet</h1>
 
+      <p className="match-status" aria-live="polite">
+        {isMatchOver ? outcomeMessage : `Current turn: ${activePlayerName}`}
+      </p>
+
       <form onSubmit={handleJoinSubmit} className="join-form">
         <label>
           New player{' '}
@@ -67,11 +106,15 @@ export function App(): ReactElement {
         {match.competitors.map(
           (competitor: Competitor, idx: number): ReactElement => {
             const standing: number | null = pinsLeft(competitor.rolls);
-            const done: boolean = standing === null;
+            const done: boolean = isGameFinished(competitor.rolls);
             const hasTurn: boolean = match.currentIndex === idx && !done;
 
             return (
-              <section key={competitor.id} className="lane-card">
+              <section
+                key={competitor.id}
+                className="lane-card"
+                aria-current={hasTurn ? 'step' : undefined}
+              >
                 <div className="lane-header">
                   <label>
                     Player name{' '}
@@ -88,9 +131,11 @@ export function App(): ReactElement {
                     />
                   </label>
                   <span>
-                    Pins standing: {standing === null ? 'Finished (10 frames)' : standing}
+                    Pins standing:{' '}
+                    {standing === null ? 'Finished (10 frames)' : standing}
                   </span>
                   <span>Score: {score(competitor.rolls)}</span>
+                  {hasTurn && <span className="turn-badge">Your turn</span>}
                 </div>
 
                 <Scoresheet
@@ -141,7 +186,7 @@ export function App(): ReactElement {
 
                   <button
                     type="button"
-                    disabled={!hasTurn || competitor.rolls.length === 0}
+                    disabled={competitor.rolls.length === 0}
                     onClick={(): void =>
                       dispatch({
                         type: 'REVERT_LAST_ROLL',
@@ -172,7 +217,10 @@ export function App(): ReactElement {
       </div>
 
       <div className="match-footer-actions">
-        <button type="button" onClick={(): void => dispatch({ type: 'RESET_MATCH' })}>
+        <button
+          type="button"
+          onClick={(): void => dispatch({ type: 'RESET_MATCH' })}
+        >
           New match
         </button>
       </div>
@@ -182,19 +230,12 @@ export function App(): ReactElement {
           <h2>{outcomeMessage}</h2>
           <h3>Final scores</h3>
           <ol>
-            {match.competitors
-              .map((c: Competitor) => ({
-                id: c.id,
-                name: c.name,
-                total: score(c.rolls),
-              }))
-              .sort((a, b) => b.total - a.total)
-              .map((entry) => (
-                <li key={entry.id}>
-                  {entry.name}: {entry.total} points
-                  {entry.total === bestScore ? ' — winner' : ''}
-                </li>
-              ))}
+            {standings.map((entry) => (
+              <li key={entry.id}>
+                {entry.name}: {entry.total} points
+                {entry.total === bestScore ? ' — winner' : ''}
+              </li>
+            ))}
           </ol>
         </section>
       )}

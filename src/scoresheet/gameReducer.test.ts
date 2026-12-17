@@ -87,6 +87,79 @@ describe('matchReducer turn and state transitions', () => {
     assert.equal(next.currentIndex, 1);
   });
 
+  it('passes turn after completing a spare across two rolls', () => {
+    let state = createMatchState(['Ana', 'Mihai']);
+    state = matchReducer(state, {
+      type: 'SUBMIT_ROLL',
+      competitorId: 1,
+      pins: 6,
+    });
+    assert.equal(state.currentIndex, 0);
+
+    state = matchReducer(state, {
+      type: 'SUBMIT_ROLL',
+      competitorId: 1,
+      pins: 4,
+    });
+    assert.equal(state.currentIndex, 1);
+  });
+
+  it('supports renaming and dropping players cleanly', () => {
+    let state = createMatchState(['Ana', 'Mihai', 'Elena']);
+    state = matchReducer(state, {
+      type: 'SET_NAME',
+      competitorId: 2,
+      name: 'Radu',
+    });
+    assert.equal(state.competitors[1]?.name, 'Radu');
+
+    state = matchReducer(state, {
+      type: 'DROP_PLAYER',
+      competitorId: 2,
+    });
+    assert.equal(state.competitors.length, 2);
+    assert.deepEqual(
+      state.competitors.map((c) => c.name),
+      ['Ana', 'Elena'],
+    );
+  });
+
+  it('throws when rolling after a competitor has already finished 10 frames', () => {
+    let state = createMatchState(['Ana']);
+    for (let i = 0; i < 12; i++) {
+      state = matchReducer(state, {
+        type: 'SUBMIT_ROLL',
+        competitorId: 1,
+        pins: 10,
+      });
+    }
+
+    assert.throws(
+      () =>
+        matchReducer(state, {
+          type: 'SUBMIT_ROLL',
+          competitorId: 1,
+          pins: 5,
+        }),
+      /Invalid pin count for current standing pins\./,
+    );
+  });
+
+  it('keeps state unchanged when reverting with no rolls or wrong competitorId', () => {
+    const initial = createMatchState(['Ana', 'Mihai']);
+    const afterEmptyRevert = matchReducer(initial, {
+      type: 'REVERT_LAST_ROLL',
+      competitorId: 1,
+    });
+    assert.deepEqual(afterEmptyRevert.competitors[0]?.rolls, []);
+
+    const afterWrongIdRevert = matchReducer(afterEmptyRevert, {
+      type: 'REVERT_LAST_ROLL',
+      competitorId: 999,
+    });
+    assert.deepEqual(afterWrongIdRevert, afterEmptyRevert);
+  });
+
   it('supports joining before start, locking join after start, reverting roll, and resetting', () => {
     let state = createMatchState(['Ana']);
     assert.throws(
